@@ -1,0 +1,23 @@
+{
+  "name": "raktsetu",
+  "version": "1.0.0",
+  "description": "RaktSetu blood availability and donation camp prototype",
+  "main": "server.js",
+  "scripts": {
+    "test": "node test.js",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "Team NEXORA",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "chart.js": "^4.4.9",
+    "express": "^5.1.0",
+    "leaflet": "^1.9.4"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "private": true
+}
