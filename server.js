@@ -36,10 +36,31 @@ const sessions = new Map();
 const check = (ok, msg = "Action unavailable. Refresh and try again.") => {
   if (!ok) throw Error(msg);
 };
+// On Render only, protect the entire fictional demo, including its API.
+const remote = process.env.RENDER_EXTERNAL_URL;
+const hosted = Boolean(remote);
+const secret = process.env.DEMO_PASSWORD || "";
+if (hosted && (secret.length < 16 || !remote.startsWith("https://"))) {
+  throw new Error("Set DEMO_PASSWORD to at least 16 characters and use Render HTTPS.");
+}
+const origin = hosted ? new URL(remote).origin : null;
+const digest = value => crypto.createHash("sha256").update(value).digest();
+const expected = digest("Basic " + Buffer.from("demo:" + secret).toString("base64"));
+app.disable("x-powered-by");
+app.get("/healthz", (req,res) => res.send("ok"));
 app.use((req, res, next) => {
-  if (!["localhost:" + port, "127.0.0.1:" + port].includes(req.headers.host))
-    return res.sendStatus(403);
   res.set("Cache-Control", "no-store");
+  res.set("X-Frame-Options", "DENY");
+  res.set("X-Robots-Tag", "noindex");
+  if (hosted) {
+    if (req.headers.host !== new URL(origin).host) return res.sendStatus(403);
+    if (!crypto.timingSafeEqual(expected, digest(req.headers.authorization || ""))) {
+      res.set("WWW-Authenticate", 'Basic realm="RaktSetu demo"');
+      return res.status(401).send("Demo sign-in required");
+    }
+  } else if (!["localhost:" + port, "127.0.0.1:" + port].includes(req.headers.host)) {
+    return res.sendStatus(403);
+  }
   next();
 });
 app.use(express.static(__dirname + "/public"), express.json({ limit: "16kb" }));
@@ -51,8 +72,7 @@ app.post("/api", (req, res) => {
   try {
     check(
       req.is("application/json") &&
-        (!req.headers.origin ||
-          req.headers.origin === "http://" + req.headers.host),
+        (hosted ? req.headers.origin === origin : (!req.headers.origin || req.headers.origin === "http://" + req.headers.host)),
     );
     let b = req.body,
       a = b.action,
@@ -66,7 +86,7 @@ app.post("/api", (req, res) => {
       sessions.delete(token);
       token = crypto.randomBytes(24).toString("hex");
       sessions.set(token, v.id);
-      res.cookie("sid", token, { httpOnly: true, sameSite: "strict" });
+      res.cookie("sid", token, { secure: hosted, httpOnly: true, sameSite: "strict" });
       u = v;
     };
     const str = (key, max = 80) => {
@@ -436,8 +456,8 @@ app.post("/api", (req, res) => {
     res.status(400).json({ error: e.message });
   }
 });
-app.listen(port, "127.0.0.1", () => {
-  console.log("RaktSetu running at http://127.0.0.1:" + port);
+app.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () => {
+  console.log("RaktSetu running at " + (origin || "http://127.0.0.1:" + port));
   if (process.argv.includes("--open") && process.platform === "win32")
     require("child_process").exec('start "" http://127.0.0.1:' + port);
 });
